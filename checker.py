@@ -6,9 +6,10 @@ inspect and explain, not to replace semantic search or human review.
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
 import re
-from typing import Iterable
+from pathlib import Path
 
 
 STOP_WORDS = {
@@ -44,9 +45,25 @@ class Verdict:
 
 
 def split_claims(text: str) -> list[str]:
-    """Split prose and bullet lists into small, readable claims."""
+    """Split prose, bullets, and simple timed compound statements into claims.
+
+    We intentionally only split ``and``/``but`` when both sides mention a
+    number or time word.  That catches the common "30 days and 3 days" hidden
+    claim without turning every ordinary sentence into fragments.
+    """
     pieces = re.split(r"(?:[.!?]+|\r?\n)+", text)
-    return [piece.strip(" -\t") for piece in pieces if piece.strip(" -\t")]
+    claims: list[str] = []
+    time_or_number = re.compile(r"\b(?:\d+|day|days|hour|hours|week|weeks|month|months|year|years)\b", re.I)
+    for piece in pieces:
+        piece = piece.strip(" -\t")
+        if not piece:
+            continue
+        halves = re.split(r"\s+(?:and|but)\s+", piece, maxsplit=1, flags=re.I)
+        if len(halves) == 2 and all(time_or_number.search(half) for half in halves):
+            claims.extend(half.strip() for half in halves)
+        else:
+            claims.append(piece)
+    return claims
 
 
 def _tokens(text: str) -> set[str]:
@@ -117,3 +134,28 @@ def required_facts_missing(reference: str, answer: str) -> list[str]:
             if coverage < 0.75:
                 missing.append(sentence)
     return missing
+
+
+def main() -> None:
+    """Run the checker directly: python checker.py policy.txt answer.txt."""
+    parser = argparse.ArgumentParser(description="Check whether an answer is grounded in a policy.")
+    parser.add_argument("reference", type=Path, help="Path to the policy text file")
+    parser.add_argument("answer", type=Path, help="Path to the AI answer text file")
+    parser.add_argument("--check-omissions", action="store_true", help="Flag possibly omitted required facts")
+    args = parser.parse_args()
+    reference = args.reference.read_text(encoding="utf-8")
+    answer = args.answer.read_text(encoding="utf-8")
+
+    for result in check(reference, answer):
+        print(f"[{result.label.upper()}] {result.claim}")
+        print(f"  score: {_score(result.claim, result.evidence):.2f}")
+        print(f"  evidence: {result.evidence or '(none)'}")
+        print(f"  why: {result.explanation}")
+    if args.check_omissions:
+        print("\nPotentially omitted required facts:")
+        for fact in required_facts_missing(reference, answer) or ["(none)"]:
+            print(f"  - {fact}")
+
+
+if __name__ == "__main__":
+    main()
