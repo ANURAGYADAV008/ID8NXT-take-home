@@ -15,13 +15,16 @@ from pathlib import Path
 STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in",
     "is", "it", "of", "on", "or", "our", "that", "the", "their", "then",
-    "this", "to", "we", "with", "you", "your",
+    "this", "to", "we", "with", "you", "your", "can", "get", "may", "allowed",
+    "also", "will",
 }
 
 SYNONYMS = {
     "refunds": "refund",
     "reimbursement": "refund",
     "reimbursements": "refund",
+    "refunded": "refund",
+    "refundable": "refund",
     "returns": "return",
     "shipping": "ship",
     "ships": "ship",
@@ -32,7 +35,7 @@ SYNONYMS = {
     "hours": "hour",
 }
 
-NEGATIONS = {"no", "not", "never", "cannot", "cant", "without"}
+NEGATIONS = {"no", "not", "never", "cannot", "cant", "without", "non"}
 REQUIRED_MARKERS = {"must", "required", "need", "only"}
 
 
@@ -55,12 +58,12 @@ def split_claims(text: str) -> list[str]:
     claims: list[str] = []
     time_or_number = re.compile(r"\b(?:\d+|day|days|hour|hours|week|weeks|month|months|year|years)\b", re.I)
     for piece in pieces:
-        piece = piece.strip(" -\t")
+        piece = piece.strip(" -\t,;:")
         if not piece:
             continue
         halves = re.split(r"\s+(?:and|but)\s+", piece, maxsplit=1, flags=re.I)
         if len(halves) == 2 and all(time_or_number.search(half) for half in halves):
-            claims.extend(half.strip() for half in halves)
+            claims.extend(half.strip(" ,;:") for half in halves)
         else:
             claims.append(piece)
     return claims
